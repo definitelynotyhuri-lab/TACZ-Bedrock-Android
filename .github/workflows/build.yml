@@ -1,0 +1,22 @@
+name: Build levipack
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28c
+      - uses: xmake-io/github-action-setup-xmake@v1
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: xmake f -y -p android -a arm64-v8a -m release --ndk="${{ steps.ndk.outputs.ndk-path }}" --ndk_sdkver=28
+      - run: xmake -r -y
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tacz-keyboard
+          path: dist/
