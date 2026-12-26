@@ -29,6 +29,7 @@ jobs:
               private int blocked;
 
               private static native boolean nativeButton(int button, boolean down);
+              private static native void nativeLook(float dx, float dy);
 
               public static void attach(View root) {
                   View focus = root.findFocus();
@@ -37,6 +38,7 @@ jobs:
 
               @Override
               public boolean onCapturedPointer(View view, MotionEvent event) {
+                  boolean wasBlocked = blocked != 0;
                   int action = event.getActionMasked();
                   int now = action == MotionEvent.ACTION_CANCEL ? 0 : event.getButtonState();
                   int changed = now ^ held;
@@ -50,7 +52,18 @@ jobs:
                           if (down) blocked |= button; else blocked &= ~button;
                       }
                   }
-                  return used || (action != MotionEvent.ACTION_MOVE && blocked != 0);
+                  // While we own a button the game ignores movement, so turn the camera here.
+                  if (!used && !wasBlocked && blocked == 0) return false;
+                  if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
+                      float dx = event.getX();
+                      float dy = event.getY();
+                      for (int i = 0; i < event.getHistorySize(); i++) {
+                          dx += event.getHistoricalX(i);
+                          dy += event.getHistoricalY(i);
+                      }
+                      nativeLook(dx, dy);
+                  }
+                  return true;
               }
           }
           JAVA
