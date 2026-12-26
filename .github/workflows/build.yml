@@ -14,6 +14,51 @@ jobs:
           ndk-version: r28c
       - uses: xmake-io/github-action-setup-xmake@v1
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build mouse helper
+        run: |
+          mkdir -p /tmp/mouse/classes src/input
+          cat > /tmp/mouse/MouseBridge.java <<'JAVA'
+          package tacz;
+
+          import android.view.MotionEvent;
+          import android.view.View;
+
+          public final class MouseBridge implements View.OnCapturedPointerListener {
+              private static final MouseBridge INSTANCE = new MouseBridge();
+              private int held;
+              private int blocked;
+
+              private static native boolean nativeButton(int button, boolean down);
+
+              public static void attach(View root) {
+                  View focus = root.findFocus();
+                  (focus != null ? focus : root).setOnCapturedPointerListener(INSTANCE);
+              }
+
+              @Override
+              public boolean onCapturedPointer(View view, MotionEvent event) {
+                  int action = event.getActionMasked();
+                  int now = action == MotionEvent.ACTION_CANCEL ? 0 : event.getButtonState();
+                  int changed = now ^ held;
+                  held = now;
+                  boolean used = false;
+                  for (int button = 1; button <= 16; button <<= 1) {
+                      if ((changed & button) == 0) continue;
+                      boolean down = (now & button) != 0;
+                      if (nativeButton(button, down)) {
+                          used = true;
+                          if (down) blocked |= button; else blocked &= ~button;
+                      }
+                  }
+                  return used || (action != MotionEvent.ACTION_MOVE && blocked != 0);
+              }
+          }
+          JAVA
+          JAR=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -1)/android.jar
+          D8=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/d8
+          javac --release 8 -classpath $JAR -d /tmp/mouse/classes /tmp/mouse/MouseBridge.java
+          $D8 --min-api 28 --lib $JAR --output /tmp/mouse /tmp/mouse/classes/tacz/*.class
+          python3 -c "d=open('/tmp/mouse/classes.dex','rb').read(); open('src/input/MouseDex.h','w').write('#pragma once\nstatic const unsigned char kMouseDex[] = {'+','.join(map(str,d))+'};\n')"
       - run: xmake f -y -p android -a arm64-v8a -m release --ndk="${{ steps.ndk.outputs.ndk-path }}" --ndk_sdkver=28
       - run: xmake -r -y
       - uses: actions/upload-artifact@v4
