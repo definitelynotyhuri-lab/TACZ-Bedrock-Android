@@ -20,6 +20,7 @@
 
 #include "InputDispatch.hpp"
 #include "KeyBinds.hpp"
+#include "MouseBridge.hpp"
 #include "CreativeTabsBridge.hpp"
 #include "EngineAnchors.hpp"
 #include "GunAudio.hpp"
@@ -551,6 +552,12 @@ bool handleBind(int idx, bool down) {
     return true;
 }
 
+// Clicks read straight from the locked mouse.
+bool onLockedMouse(int button, bool down) {
+    if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
+    return handleBind(gMod->keys.forMouse(button), down);
+}
+
 void onGameRenderFrame(
     const tacz::android::CarrierNbt& held,
     bool heldValid,
@@ -933,6 +940,7 @@ bool PLMod_Enable() {
             if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
 
             const int masked=ev.action & 0xff;
+            if (masked==0) tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse);
             if (masked==0 || masked==5) pollLauncherOverlayIfAttached(true);
             if (masked==3) { gMod->hud.releaseAllButtons(); gMod->resetInputRequested.store(true); }
             if (gMod->launcherHudEditor.load(std::memory_order_relaxed) ||
@@ -1037,11 +1045,12 @@ bool PLMod_Enable() {
 
         pl::input::registerKeyCallback([](const pl::input::KeyEvent& ev) -> bool {
             if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
+            tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse);
             return handleBind(gMod->keys.forKey(ev.keyCode), ev.isKeyDown);
         });
         pl::input::registerMouseCallback([](const pl::input::MouseEvent& ev) -> bool {
             if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
-            return handleBind(4, ev.isDown);  // TEST: any click inspects
+            return handleBind(gMod->keys.forMouse(ev.button), ev.isDown);
         });
     }
     gMod->runtime.setBridgeActive(gMod->anchors.report().heldItemBridgeReady);
