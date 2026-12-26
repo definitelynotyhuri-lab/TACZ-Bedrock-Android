@@ -558,6 +558,26 @@ bool onLockedMouse(int button, bool down) {
     return handleBind(gMod->keys.forMouse(button), down);
 }
 
+// Turns the camera while a mouse button is held. Raise or lower to change speed.
+constexpr float kMouseDegreesPerStep = 0.15f;
+
+void onLockedLook(float dx, float dy) {
+    if (!gMod || !gMod->active.load(std::memory_order_acquire) || !gMod->acceptLook.load()) return;
+    gMod->anchors.addPendingLook(-dy * kMouseDegreesPerStep, dx * kMouseDegreesPerStep);
+}
+
+// Hides the game's own crosshair while a gun is held. Needs cheats enabled.
+void updateVanillaCrosshair(bool inWorld, bool hasGun, double now) {
+    static int sent = -1;
+    static double joinedAt = -1.0;
+    if (!inWorld) { sent = -1; joinedAt = -1.0; return; }
+    if (joinedAt < 0.0) joinedAt = now;
+    const int want = hasGun ? 1 : 0;
+    if (now - joinedAt < 3.0 || want == sent) return;
+    sent = want;
+    gMod->anchors.queueServerCommand(hasGun ? "/hud @s hide crosshair" : "/hud @s reset crosshair");
+}
+
 void onGameRenderFrame(
     const tacz::android::CarrierNbt& held,
     bool heldValid,
@@ -665,6 +685,7 @@ void onGameRenderFrame(
     gMod->acceptLook.store(ctx==1, std::memory_order_release);
     gMod->keyContext.store(ctx);
     gMod->holdingGun.store(!gunKey.empty());
+    updateVanillaCrosshair(heldValid, !gunKey.empty(), now);
 
     gMod->runtime.tick(now);
 
@@ -940,7 +961,7 @@ bool PLMod_Enable() {
             if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
 
             const int masked=ev.action & 0xff;
-            if (masked==0) tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse);
+            if (masked==0) tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse, &onLockedLook);
             if (masked==0 || masked==5) pollLauncherOverlayIfAttached(true);
             if (masked==3) { gMod->hud.releaseAllButtons(); gMod->resetInputRequested.store(true); }
             if (gMod->launcherHudEditor.load(std::memory_order_relaxed) ||
@@ -1045,7 +1066,7 @@ bool PLMod_Enable() {
 
         pl::input::registerKeyCallback([](const pl::input::KeyEvent& ev) -> bool {
             if (!gMod || !gMod->active.load(std::memory_order_acquire)) return false;
-            tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse);
+            tacz::android::attachMouseBridge(gJavaVm, &onLockedMouse, &onLockedLook);
             return handleBind(gMod->keys.forKey(ev.keyCode), ev.isKeyDown);
         });
         pl::input::registerMouseCallback([](const pl::input::MouseEvent& ev) -> bool {
