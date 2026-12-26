@@ -7,6 +7,8 @@
 namespace tacz::android {
 
 using MouseButtonHandler = bool (*)(int button, bool down);
+using MouseLookHandler = void (*)(float dx, float dy);
+inline MouseLookHandler gLookHandler = nullptr;
 
 inline MouseButtonHandler gMouseHandler = nullptr;
 inline jclass gMouseClass = nullptr;
@@ -15,6 +17,10 @@ inline jobject gMouseRoot = nullptr;
 
 inline jboolean JNICALL onMouseButton(JNIEnv*, jclass, jint button, jboolean down) {
     return gMouseHandler && gMouseHandler(button, down == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+
+inline void JNICALL onMouseLook(JNIEnv*, jclass, jfloat dx, jfloat dy) {
+    if (gLookHandler) gLookHandler(dx, dy);
 }
 
 inline bool mouseFailed(JNIEnv* env, const char* step) {
@@ -56,8 +62,9 @@ inline bool loadMouseBridge(JNIEnv* env) {
     if (env->ExceptionCheck() || !cls) return mouseFailed(env, "load class");
 
     const JNINativeMethod natives[] = {
-        {const_cast<char*>("nativeButton"), const_cast<char*>("(IZ)Z"), reinterpret_cast<void*>(&onMouseButton)}};
-    if (env->RegisterNatives(cls, natives, 1) != JNI_OK) return mouseFailed(env, "register");
+        {const_cast<char*>("nativeButton"), const_cast<char*>("(IZ)Z"), reinterpret_cast<void*>(&onMouseButton)},
+        {const_cast<char*>("nativeLook"), const_cast<char*>("(FF)V"), reinterpret_cast<void*>(&onMouseLook)}};
+    if (env->RegisterNatives(cls, natives, 2) != JNI_OK) return mouseFailed(env, "register");
     jmethodID attach = env->GetStaticMethodID(cls, "attach", "(Landroid/view/View;)V");
     if (!attach) return mouseFailed(env, "attach method");
 
@@ -68,10 +75,11 @@ inline bool loadMouseBridge(JNIEnv* env) {
 }
 
 // Call only from the UI thread (input callbacks run there).
-inline void attachMouseBridge(JavaVM* vm, MouseButtonHandler handler) {
+inline void attachMouseBridge(JavaVM* vm, MouseButtonHandler handler, MouseLookHandler look) {
     JNIEnv* env = nullptr;
     if (!vm || vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) return;
     gMouseHandler = handler;
+    gLookHandler = look;
     static int attempts = 0;
     if (!gMouseClass) {
         if (attempts >= 50) return;
